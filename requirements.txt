@@ -1,0 +1,9 @@
+# Colab에는 torch, torchvision이 이미 설치되어 있다
+torch>=2.0
+numpy
+pillow
+opencv-python
+scikit-image
+matplotlib
+pandas
+pytest

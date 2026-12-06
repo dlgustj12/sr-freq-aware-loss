@@ -1,0 +1,9 @@
+*.pth
+!samples/*.pth
+data/
+runs/
+logs/
+cmds/
+__pycache__/
+.ipynb_checkpoints/
+demo_out/
