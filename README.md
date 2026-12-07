@@ -24,11 +24,11 @@
 ## 실행 환경
 
 - Python 3.10 이상, PyTorch 2.x
-- 학습·평가: Google Colab T4 GPU (실험 1회 약 5분)
+- 학습·평가: Google Colab T4 GPU. 실험 1회는 약 5분으로 과제 제한(1회 3시간 이내)보다 짧아, 남는 시간을 시드 반복과 탐색 범위 확장에 써서 총 30회 학습(GPU 약 2.5시간)으로 통계적 근거를 확보했습니다.
 - 동작 확인 데모(`infer.py`): CPU만으로 실행 가능
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txtS
 ```
 
 ## 빠른 동작 확인 (약 10초, GPU 불필요)
