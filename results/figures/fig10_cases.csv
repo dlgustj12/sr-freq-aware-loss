@@ -1,0 +1,7 @@
+kind,delta_db,set,image,y,x
+failure,-0.49611368755400775,Set5,bird,68,68
+failure,-0.46238299121169035,Set14,pepper,4,388
+failure,-0.4439494071281942,Set14,zebra,132,196
+success,0.6391939656682624,Set14,barbara,68,132
+success,0.5830568533048677,Set5,baby,388,4
+success,0.5814403687808678,Set14,lenna,132,388
