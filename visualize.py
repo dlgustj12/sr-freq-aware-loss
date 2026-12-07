@@ -12,10 +12,11 @@ import numpy as np
 import pandas as pd
 from PIL import Image
 
-from src.metrics import psnr, radial_profile, rgb_to_y, shave
+from src.metrics import edge_mask, psnr, radial_profile, rgb_to_y, shave
 
 LABEL = {'bicubic': 'Bicubic', 'baseline': 'Baseline', 'sobel': 'Sobel', 'fft_naive': 'Naive FFT',
-         'fft_weighted': 'Weighted FFT', 'combined': 'Proposed', 'hr': 'HR'}
+         'fft_weighted': 'Weighted FFT', 'combined': 'Proposed', 'hr': 'HR',
+         'sobel_l10': 'Sobel λ1=10 (post-hoc)'}   # 사후 탐색은 본 Ablation과 구분 표기 (#8)
 
 
 def load(root, set_, method, image):
@@ -42,14 +43,31 @@ def compare(a):
 
 
 def errmap(a):
-    """두 방법의 오차 맵을 같은 색 범위로 나란히."""
+    """두 방법의 오차 맵을 같은 색 범위로 나란히.
+    --diff: 첫 방법(기준)의 오차 맵 + 나머지 방법의 오차 변화(방법 오차 - 기준 오차) 맵.
+    파랑 = 오차 감소(개선), 빨강 = 오차 증가. 제목에 에지/평탄 영역의 평균 변화를 적는다."""
     hr_y = rgb_to_y(load(a.root, a.set, 'hr', a.image))
+    errs = [np.abs(rgb_to_y(load(a.root, a.set, m, a.image)) - hr_y) for m in a.methods]
     fig, ax = plt.subplots(1, len(a.methods), figsize=(5 * len(a.methods), 4.6))
-    for i, m in enumerate(a.methods):
-        e = np.abs(rgb_to_y(load(a.root, a.set, m, a.image)) - hr_y)
-        im = ax[i].imshow(e, cmap='inferno', vmin=0, vmax=a.vmax)
-        ax[i].set_title(f'|{LABEL.get(m, m)} - HR|'); ax[i].axis('off')
-    plt.colorbar(im, ax=ax, fraction=0.03)
+    if not a.diff:
+        for i, (m, e) in enumerate(zip(a.methods, errs)):
+            im = ax[i].imshow(e, cmap='inferno', vmin=0, vmax=a.vmax)
+            ax[i].set_title(f'|{LABEL.get(m, m)} - HR|'); ax[i].axis('off')
+        plt.colorbar(im, ax=ax, fraction=0.03)
+    else:
+        base = LABEL.get(a.methods[0], a.methods[0])
+        mask = edge_mask(hr_y)
+        im0 = ax[0].imshow(errs[0], cmap='inferno', vmin=0, vmax=a.vmax)
+        ax[0].set_title(f'|{base} - HR|'); ax[0].axis('off')
+        plt.colorbar(im0, ax=ax[0], fraction=0.046)
+        for i in range(1, len(a.methods)):
+            d = errs[i] - errs[0]
+            im = ax[i].imshow(d, cmap='RdBu_r', vmin=-a.dmax, vmax=a.dmax)
+            ax[i].set_title(f'{LABEL.get(a.methods[i], a.methods[i])} - {base} (error change)\n'
+                            f'mean: edge {d[mask].mean():+.3f}, flat {d[~mask].mean():+.3f}',
+                            fontsize=10)
+            ax[i].axis('off')
+        plt.colorbar(im, ax=list(ax[1:]), fraction=0.03, label='blue = less error')
     plt.savefig(a.save, dpi=150, bbox_inches='tight'); plt.close()
 
 
@@ -84,11 +102,26 @@ def cases(a):
             for yy in range(4, hy.shape[0] - t - 4, t):
                 for xx in range(4, hy.shape[1] - t - 4, t):
                     sl = (slice(yy, yy + t), slice(xx, xx + t))
-                    if hy[sl].std() < 10:    # 평탄한 타일은 제외
+                    if hy[sl].std() < a.min_std:    # 평탄한 타일은 제외 (평탄하면 작은 밝기 차이도 dB가 크게 흔들림)
                         continue
                     found.append((psnr(py[sl], hy[sl]) - psnr(by[sl], hy[sl]), set_, im, yy, xx))
     found.sort()
-    picks = [('failure', c) for c in found[:3]] + [('success', c) for c in found[-3:][::-1]]
+
+    def pick(cands, n=3):
+        """앞에서부터 n개를 고르되, 한 영상에서는 최대 per_image개까지만(0 = 제한 없음)."""
+        out, count = [], {}
+        for c in cands:
+            key = (c[1], c[2])
+            if a.per_image and count.get(key, 0) >= a.per_image:
+                continue
+            count[key] = count.get(key, 0) + 1
+            out.append(c)
+            if len(out) == n:
+                break
+        return out
+
+    picks = [('failure', c) for c in pick(found)] + [('success', c) for c in pick(found[::-1])]
+    print(f'[cases] 후보 타일 {len(found)}개 (std >= {a.min_std})')
     fig, ax = plt.subplots(len(picks), 3, figsize=(7.5, 2.6 * len(picks)))
     for r, (kind, (d, set_, im, yy, xx)) in enumerate(picks):
         for c, m in enumerate(('hr', a.base, a.prop)):
@@ -180,11 +213,15 @@ def main():
     s = sub.add_parser('errmap', parents=[common]); s.add_argument('--set', required=True)
     s.add_argument('--image', required=True); s.add_argument('--vmax', type=float, default=40)
     s.add_argument('--methods', nargs='+', default=['baseline', 'combined'])
+    s.add_argument('--diff', action='store_true', help='첫 방법 대비 오차 변화 맵으로 그린다')
+    s.add_argument('--dmax', type=float, default=5, help='--diff 색 범위 (±dmax)')
     s = sub.add_parser('spectrum', parents=[common]); s.add_argument('--set', required=True)
     s.add_argument('--methods', nargs='+', default=['hr', 'bicubic', 'baseline', 'sobel', 'fft_weighted', 'combined'])
     s = sub.add_parser('cases', parents=[common]); s.add_argument('--sets', nargs='+', default=['Set5', 'Set14'])
     s.add_argument('--base', default='baseline'); s.add_argument('--prop', default='combined')
     s.add_argument('--tile', type=int, default=64)
+    s.add_argument('--min_std', type=float, default=10, help='HR 타일의 Y 표준편차 하한 (에지가 많은 타일만)')
+    s.add_argument('--per_image', type=int, default=0, help='성공·실패 각각 영상당 최대 타일 수 (0 = 제한 없음)')
     for name in ('curves', 'sweep'):
         s = sub.add_parser(name, parents=[common])
         s.add_argument('--runs', default='/content/drive/MyDrive/SR_project/runs')
@@ -193,7 +230,14 @@ def main():
             s.add_argument('--base', required=True); s.add_argument('--param', required=True)
     s = sub.add_parser('weights', parents=[common]); s.add_argument('--alphas', nargs='+', type=float, default=[1, 2])
     a = p.parse_args()
-    os.makedirs(os.path.dirname(a.save) or '.', exist_ok=True)  # 저장 폴더가 없으면 만든다
+    # 저장 폴더가 없으면 한 단계만 만든다. 그 위 폴더까지 없으면 경로가 잘못된 것(예: Drive 미연결,
+    # SR_project 바로가기 없음)이므로 엉뚱한 곳에 폴더를 만들지 않고 멈춘다.
+    out_dir = os.path.dirname(os.path.abspath(a.save))
+    if not os.path.isdir(out_dir):
+        if not os.path.isdir(os.path.dirname(out_dir)):
+            raise SystemExit(f'[error] 저장 경로의 상위 폴더가 없습니다: {os.path.dirname(out_dir)}\n'
+                             '        Drive 연결과 SR_project 바로가기를 확인하세요.')
+        os.makedirs(out_dir)
     {'compare': compare, 'errmap': errmap, 'spectrum': spectrum, 'cases': cases,
      'curves': curves, 'sweep': sweep, 'weights': weights}[a.cmd](a)
     print('[saved]', a.save)
