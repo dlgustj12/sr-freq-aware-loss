@@ -192,12 +192,21 @@ def weights(a):
     bins = np.linspace(0, 1, 41); c = (bins[:-1] + bins[1:]) / 2
     idx = np.clip(np.digitize(r.ravel(), bins) - 1, 0, 39)
     sob = np.bincount(idx, (hx + hy).ravel(), 40) / np.bincount(idx, minlength=40)
+    f = c * 0.5 * np.sqrt(2)                                  # cycles/pixel (모서리 = 0.707)
     plt.figure(figsize=(6.4, 4.4))
-    plt.plot(c, sob / sob.max(), 'k-', lw=2, label='Sobel (radial mean, normalized)')
+    plt.axvspan(0.125, 0.25, color='gray', alpha=0.08, lw=0)  # 중대역
+    for x in (0.125, 0.25):
+        plt.axvline(x, color='gray', ls=':', lw=1)
+    plt.plot(f, sob / sob.max(), 'k-', lw=2, label='Sobel (radial mean, normalized)')
     for al in a.alphas:
-        plt.plot(c, c ** al, '--', label=f'weighted FFT  r^{al:g}')
-    plt.xlabel('normalized frequency radius r (0 = DC, 1 = corner)'); plt.ylabel('relative weight')
-    plt.title('Which frequencies each loss emphasizes'); plt.legend(); plt.grid(alpha=0.3)
+        plt.plot(f, c ** al, '--', label=f'weighted FFT  r^{al:g}')
+    for x, t in ((0.0625, 'low'), (0.1875, 'mid'), (0.45, 'high')):
+        plt.text(x, -0.1, t, ha='center', va='top', fontsize=9, color='gray')
+    plt.ylim(-0.17, 1.05)
+    plt.legend(loc='lower right', bbox_to_anchor=(1.0, 0.1), fontsize=9)
+    plt.xlabel('spatial frequency (cycles/pixel)  ·  dotted: LR Nyquist 0.125, mid/high 0.25')
+    plt.ylabel('relative weight')
+    plt.title('Which frequencies each loss emphasizes'); plt.grid(alpha=0.3)
     plt.tight_layout(); plt.savefig(a.save, dpi=150); plt.close()
 
 
