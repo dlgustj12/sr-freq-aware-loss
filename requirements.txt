@@ -6,4 +6,5 @@ opencv-python
 scikit-image
 matplotlib
 pandas
+scipy
 pytest
